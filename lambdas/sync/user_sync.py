@@ -10,7 +10,6 @@ bedrock-embeddings skills.
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from datetime import date, datetime, timezone
@@ -20,7 +19,9 @@ import pg8000.native
 
 import db
 import embeddings
+import obs
 
+SERVICE = "sync"
 SOURCE = "aws-challenge.cognito"
 DETAIL_TYPE = "UserConfirmed"
 ERROR_FAILED = "USER_SYNC_FAILED"
@@ -169,11 +170,8 @@ def _log(context: Any, state: dict[str, Any], started: float, error: BaseExcepti
     # Field names and ids only; never the event detail or any attribute value (spec 07 §Outputs).
     outcome = state["outcome"] if error is None else "failure"
     line: dict[str, Any] = {
-        "level": {"failure": "ERROR", "rejected": "WARNING"}.get(outcome, "INFO"),
+        "level": {"failure": "ERROR", "rejected": "WARN"}.get(outcome, "INFO"),
         "message": state["message"],
-        "function": getattr(context, "function_name", None),
-        "awsRequestId": getattr(context, "aws_request_id", None),
-        "eventId": state["eventId"],
         "userSub": state["userSub"],
         "outcome": outcome,
         "invalidFields": state["invalidFields"],
@@ -189,7 +187,7 @@ def _log(context: Any, state: dict[str, Any], started: float, error: BaseExcepti
         known = isinstance(error, (UserSyncError, db.DbConnectError))
         line["message"] = str(error) if known else "unexpected error"
         line["errorClass"] = type(error.__cause__ or error).__name__
-    print(json.dumps(line, separators=(",", ":")))
+    obs.emit(SERVICE, context, line, state["eventId"])  # correlation_id = EventBridge event id
 
 
 def _embedding(params: dict[str, Any], state: dict[str, Any]) -> str | None:

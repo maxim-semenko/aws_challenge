@@ -66,7 +66,8 @@ Contract — event dispatch, inputs, result values, error strings, table columns
    `ROLLBACK`, `MIGRATION_FAILED: V<n> <SQLSTATE>`; earlier files of the run stay committed. Lost connection or
    socket timeout inside the file's transaction (pg8000 `InterfaceError`, raw `OSError`) has no SQLSTATE →
    `MIGRATION_FAILED: V<n> UNKNOWN` (`errorClass` names the cause); run `status` to see whether `V<n>` committed.
-6. Connection closed in `finally`; one JSON log line with `action`, `applied`, `current`, `outcome`, `errorClass`.
+6. Connection closed in `finally`; one JSON log line with `action`, `applied`, `current`, `outcome`, `errorClass`
+   (via `obs.emit`, envelope spec 14, `correlation_id` = `aws_request_id`; observability skill).
 
 ## How the owner runs it (runbook building blocks for devops)
 

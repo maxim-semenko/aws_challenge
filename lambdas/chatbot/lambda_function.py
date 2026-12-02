@@ -5,8 +5,9 @@ claims present and token_use == "access" (else 401) -> routeKey `POST /chat` (el
 -> body (else 400). Then the mode (S2): the whole word "sql" (case-insensitive) -> LLM writes one SELECT (llm.py),
 validated by sql_guard.py and executed read-only (search.py); otherwise the query is embedded with Titan V2 (shared
 embeddings.py) and the five most similar users are returned. Bedrock is always called before the DB connection is
-opened; nothing is retried. Exactly one JSON log line per request, never the query text, the model's answer, the SQL
-text, row values, the vector or the token (length and hash only). Rules: the chatbot-api skill.
+opened; nothing is retried. Exactly one JSON log line per request (envelope + EMF: shared obs.py, spec 14), never
+the query text, the model's answer, the SQL text, row values, the vector or the token (length and hash only). Rules:
+the chatbot-api skill.
 """
 
 from __future__ import annotations
@@ -23,10 +24,12 @@ import db
 import embeddings
 import http_api
 import llm
+import obs
 import search
 import sql_guard
 from http_api import ApiError
 
+SERVICE = "chatbot"
 ROUTE_CHAT = "POST /chat"
 MODE_SQL, MODE_VECTOR = "sql", "vector"
 
@@ -204,7 +207,6 @@ def _error_class(exc: BaseException) -> str:
 
 def _log(context: Any, event: Any, claims: dict[str, Any] | None, status: int, started: float,
          state: dict[str, Any], error: BaseException | None) -> None:
-    request_context = event.get("requestContext") if isinstance(event, dict) else None
     sub = claims.get("sub") if claims is not None else None
     if status >= 500:
         level, outcome = "ERROR", "failure"
@@ -215,7 +217,7 @@ def _log(context: Any, event: Any, claims: dict[str, Any] | None, status: int, s
         else:
             message = MESSAGE_FAILED
     elif status >= 400:
-        level, outcome, message = "WARNING", "client_error", MESSAGE_DONE
+        level, outcome, message = "WARN", "client_error", MESSAGE_DONE
     else:
         level, outcome, message = "INFO", "success", MESSAGE_DONE
     if error is not None and state["errorClass"] is None:
@@ -223,9 +225,6 @@ def _log(context: Any, event: Any, claims: dict[str, Any] | None, status: int, s
     line: dict[str, Any] = {
         "level": level,
         "message": message,
-        "function": getattr(context, "function_name", None),
-        "awsRequestId": getattr(context, "aws_request_id", None),
-        "apiRequestId": request_context.get("requestId") if isinstance(request_context, dict) else None,
         "userSub": sub if isinstance(sub, str) else None,
         "route": event.get("routeKey") if isinstance(event, dict) else None,
         "status": status,
@@ -233,7 +232,9 @@ def _log(context: Any, event: Any, claims: dict[str, Any] | None, status: int, s
         "durationMs": _ms(started),
     }
     line.update({field: state[field] for field in LOG_FIELDS})
-    print(json.dumps(line, separators=(",", ":")))
+    if state["mode"] == MODE_SQL and status == 200:
+        line["sql_rows"] = state["rowCount"]  # EMF metric (spec 14 §Outputs)
+    obs.emit(SERVICE, context, line, obs.api_request_id(event))
 
 
 def lambda_handler(event: Any, context: Any) -> dict[str, Any]:

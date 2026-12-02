@@ -4,7 +4,7 @@ description: How the API handler aws-challenge-admin (lambdas/admin) serves the 
 license: MIT
 metadata:
   domain: backend
-  triggers: lambdas/admin, aws-challenge-admin, GET /admin, routeKey, payload 2.0, jwt claims, token_use, cognito:groups, problem+json, rawQueryString, sort whitelist, apiRequestId
+  triggers: lambdas/admin, aws-challenge-admin, GET /admin, routeKey, payload 2.0, jwt claims, token_use, cognito:groups, problem+json, rawQueryString, sort whitelist, correlation_id
   role: specialist
   scope: implementation
   related-skills: python-lambda, http-api-jwt, spa-api-client, postgres-pro, test-master, chatbot-api
@@ -72,9 +72,9 @@ so `+5`, `1.5`, `-1`, non-ASCII digits are 400. `sort` is case-sensitive.
 
 ## Log line
 
-One line from `finally` per request: `level` (`INFO` 2xx, `WARNING` 4xx, `ERROR` 5xx), `message` (`request
-completed`; on 5xx `DB_CONNECT_FAILED` or `INTERNAL_ERROR`), `function`, `awsRequestId`, `apiRequestId`
-(`requestContext.requestId` = `requestId` of the API access log), `userSub` (claim `sub`, `null` without claims),
+One line from `finally` per request through `obs.emit` (envelope + EMF: observability skill, spec 14;
+`correlation_id` = `requestContext.requestId`, the access-log `requestId`): `level` (`INFO` 2xx, `WARN` 4xx, `ERROR`
+5xx), `message` (`request completed`; on 5xx `DB_CONNECT_FAILED` or `INTERNAL_ERROR`), `userSub` (claim `sub`, `null` without claims),
 `route` (routeKey), `status`, `durationMs`, `outcome` (`success` / `client_error` / `failure`), `errorClass` on 5xx
 only (class name; for `DbConnectError` the class of its `__cause__`). Never the token, headers, query values,
 e-mail, names or rows.

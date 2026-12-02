@@ -8,14 +8,15 @@
 
 from __future__ import annotations
 
-import json
 import time
 from typing import Any
 
 import migrator
+import obs
 import user_sync
 import vectors
 
+SERVICE = "sync"
 UNSUPPORTED_EVENT = "UNSUPPORTED_EVENT"
 
 
@@ -28,12 +29,10 @@ def _log_unsupported(context: Any, started: float) -> None:
     line = {
         "level": "ERROR",
         "message": UNSUPPORTED_EVENT,
-        "function": getattr(context, "function_name", None),
-        "awsRequestId": getattr(context, "aws_request_id", None),
         "outcome": "failure",
         "durationMs": round((time.monotonic() - started) * 1000),
     }
-    print(json.dumps(line, separators=(",", ":")))
+    obs.emit(SERVICE, context, line)
 
 
 def lambda_handler(event: Any, context: Any) -> Any:

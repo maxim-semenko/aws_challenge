@@ -17,6 +17,9 @@ from typing import Any
 import boto3
 from botocore.config import Config
 
+import obs
+
+SERVICE = "post-confirmation"
 SOURCE = "aws-challenge.cognito"
 DETAIL_TYPE = "UserConfirmed"
 DETAIL_VERSION = 1
@@ -67,8 +70,9 @@ def build_detail(event: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _publish(event: dict[str, Any]) -> str | None:
-    """Put one entry; returns None on success, else the error class / EventBridge error code for the log line."""
+def _publish(event: dict[str, Any], state: dict[str, Any]) -> str | None:
+    """Put one entry; returns None on success, else the error class / EventBridge error code for the log line.
+    On success state["eventId"] = the EventId of the entry (correlation_id shared with the sync line, spec 14)."""
     response = _events().put_events(
         Entries=[
             {
@@ -83,6 +87,8 @@ def _publish(event: dict[str, Any]) -> str | None:
         entries = response.get("Entries") or [{}]
         code = entries[0].get("ErrorCode")
         return code if isinstance(code, str) and code else "FailedEntry"
+    event_id = (response.get("Entries") or [{}])[0].get("EventId")
+    state["eventId"] = event_id if isinstance(event_id, str) else None
     return None
 
 
@@ -94,14 +100,13 @@ def _user_sub(event: Any) -> str | None:
     return sub if isinstance(sub, str) else None
 
 
-def _log(context: Any, event: Any, outcome: str, started: float, error_class: str | None) -> None:
+def _log(context: Any, event: Any, outcome: str, started: float, error_class: str | None,
+         event_id: str | None) -> None:
     # Ids and outcome only; never e-mail, names or any other attribute value (spec 07 §Outputs).
     trigger_source = event.get("triggerSource") if isinstance(event, dict) else None
     line: dict[str, Any] = {
         "level": "ERROR" if outcome == "publish_failed" else "INFO",
         "message": "post-confirmation trigger completed",
-        "function": getattr(context, "function_name", None),
-        "awsRequestId": getattr(context, "aws_request_id", None),
         "triggerSource": trigger_source if isinstance(trigger_source, str) else None,
         "userSub": _user_sub(event),
         "outcome": outcome,
@@ -109,21 +114,22 @@ def _log(context: Any, event: Any, outcome: str, started: float, error_class: st
     }
     if error_class is not None:
         line["errorClass"] = error_class
-    print(json.dumps(line, separators=(",", ":")))
+    obs.emit(SERVICE, context, line, event_id if outcome == "published" else None)
 
 
 def lambda_handler(event: Any, context: Any) -> Any:
     """Never raises; returns the Cognito event unchanged in every case."""
     started = time.monotonic()
     outcome, error_class = "ignored", None
+    state: dict[str, Any] = {"eventId": None}
     try:
         if isinstance(event, dict) and event.get("triggerSource") == CONFIRM_SIGN_UP:
-            error_class = _publish(event)
+            error_class = _publish(event, state)
             outcome = "published" if error_class is None else "publish_failed"
     except Exception as exc:
         outcome, error_class = "publish_failed", type(exc).__name__
     try:
-        _log(context, event, outcome, started, error_class)
+        _log(context, event, outcome, started, error_class, state["eventId"])
     except Exception:
         pass
     return event

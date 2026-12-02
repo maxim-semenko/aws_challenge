@@ -13,6 +13,7 @@ import pytest
 from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError, ReadTimeoutError
 
 import db
+import envelope
 import embeddings
 import lambda_function
 import migrator
@@ -200,10 +201,12 @@ def test_embed_missing_embeds_each_row_with_one_call_and_counts(monkeypatch, bed
     assert vectors.DB_TIMEOUT_S < 60
     assert database.closed
     line = log_line(capsys)
-    assert {k: line[k] for k in ("level", "message", "function", "awsRequestId", "action", "embedded", "skipped",
-                                  "failed", "remaining", "stopped", "bedrockCalls", "outcome")} == {
-        "level": "INFO", "message": "embed-missing completed", "function": "aws-challenge-sync",
-        "awsRequestId": "req-vec", "action": "embed-missing", "embedded": 2, "skipped": 1, "failed": 0,
+    assert {k: line[k] for k in ("level", "message", "service", "aws_request_id", "correlation_id", "action",
+                                  "embedded", "skipped", "failed", "remaining", "stopped", "bedrockCalls",
+                                  "outcome")} == {
+        "level": "INFO", "message": "embed-missing completed", "service": "sync",
+        "aws_request_id": "req-vec", "correlation_id": "req-vec", "action": "embed-missing", "embedded": 2,
+        "skipped": 1, "failed": 0,
         "remaining": 0, "stopped": "done", "bedrockCalls": 2, "outcome": "success",
     }
     assert isinstance(line["bedrockMs"], int) and isinstance(line["durationMs"], int)
@@ -262,7 +265,7 @@ def test_other_bedrock_error_stops_after_one_call(exception, error_class, monkey
                       "stopped": f"bedrock_error: {error_class}"}
     assert len(stub.calls) == 1
     line = log_line(capsys)
-    assert (line["level"], line["outcome"], line["errorClass"]) == ("WARNING", "success", error_class)
+    assert (line["level"], line["outcome"], line["errorClass"]) == ("WARN", "success", error_class)
     assert line["bedrockCalls"] == 1
 
 
@@ -325,7 +328,7 @@ def test_embed_missing_log_has_no_text_vector_or_values(monkeypatch, capsys):
     install(monkeypatch, StubBedrock(default=[0.123456789] * 1024))
     use_db(monkeypatch, VectorDb([user(1)]))
     invoke({"action": "embed-missing"})
-    text = json.dumps(log_line(capsys))
+    text = envelope.sentinel_text(log_line(capsys))
     for part in ("0.031", "gender", "Austria", "170", "birth", "real1@", str(uuid.UUID(int=1))):
         assert part not in text
 

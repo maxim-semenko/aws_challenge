@@ -59,7 +59,7 @@ def test_function_entry_named_like_an_installed_requirement_stops_the_build(tree
     assert not (package.BUILD / "fn.zip").exists()
 
 
-def test_requirements_are_resolved_for_the_lambda_runtime_python_3_12(tmp_path, monkeypatch):
+def test_requirements_are_resolved_for_the_lambda_runtime_python_3_12_pure_wheels(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(package.subprocess, "run", lambda args, check: calls.append((args, check)))
 
@@ -68,6 +68,7 @@ def test_requirements_are_resolved_for_the_lambda_runtime_python_3_12(tmp_path, 
     ((args, check),) = calls
     assert check is True
     assert args[args.index("--python-version") + 1] == "3.12"
+    assert args[args.index("--platform") + 1] == "any"  # pure wheels only (spec 14 Behaviour 5)
     assert "--only-binary=:all:" in args and "--target" in args
 
 

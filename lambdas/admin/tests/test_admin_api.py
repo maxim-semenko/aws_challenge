@@ -180,7 +180,7 @@ def test_claims_are_not_read_from_headers(database, capsys):
 def test_non_dict_event_gives_401(capsys):
     response, log, _ = invoke("not an event", capsys)
     assert_problem(response, 401, "Unauthorized")
-    assert log["route"] is None and log["apiRequestId"] is None
+    assert log["route"] is None and log["correlation_id"] == "req-123"  # fallback: aws_request_id (spec 14)
 
 
 # --- 404 -------------------------------------------------------------------------------------------------------------
@@ -497,7 +497,7 @@ def test_query_failure_gives_generic_500_and_closes_the_connection(database, cap
     assert "users" not in problem["detail"] and "42P01" not in problem["detail"]
     assert database.conn.closed
     assert log["errorClass"] == "DatabaseError" and log["message"] == "INTERNAL_ERROR"
-    assert "relation" not in raw_log
+    assert 'relation "users"' not in raw_log
 
 
 def test_unexpected_error_gives_500(database, monkeypatch, capsys):
@@ -518,14 +518,15 @@ def test_unexpected_error_gives_500(database, monkeypatch, capsys):
 def test_log_line_fields_on_success(database, capsys):
     _, log, raw_log = invoke(event(), capsys)
     assert set(log) == {
-        "level", "message", "function", "awsRequestId", "apiRequestId", "userSub", "route", "status", "durationMs",
-        "outcome",
+        "timestamp", "level", "message", "service", "cold_start", "aws_request_id", "correlation_id", "xray_trace_id",
+        "userSub", "route", "status", "durationMs", "outcome", "_aws",
     }
     assert log["level"] == "INFO"
     assert log["message"] == "request completed"
-    assert log["function"] == "aws-challenge-admin"
-    assert log["awsRequestId"] == "req-123"
-    assert log["apiRequestId"] == "api-req-456"
+    assert log["service"] == "admin"
+    assert log["aws_request_id"] == "req-123"
+    assert log["correlation_id"] == "api-req-456"  # requestContext.requestId = access-log requestId (spec 14)
+    assert log["_aws"]["CloudWatchMetrics"][0]["Metrics"] == [{"Name": "durationMs", "Unit": "Milliseconds"}]
     assert log["userSub"] == SUB
     assert log["route"] == "GET /admin"
     assert log["status"] == 200
@@ -535,9 +536,36 @@ def test_log_line_fields_on_success(database, capsys):
 
 def test_log_line_has_error_class_only_on_5xx(database, capsys):
     _, log, _ = invoke(event(query="size=0"), capsys)
-    assert "errorClass" not in log and log["level"] == "WARNING"
+    assert "errorClass" not in log and log["level"] == "WARN"
 
 
 def test_log_line_without_claims_has_no_user_sub(capsys):
     _, log, _ = invoke(event(with_claims=False), capsys)
     assert log["userSub"] is None and log["status"] == 401
+
+
+# --- spec 14: correlation_id, tracing -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("request_id", [None, "", 42])
+def test_correlation_id_falls_back_to_the_lambda_request_id(database, capsys, request_id):
+    evt = event()
+    evt["requestContext"]["requestId"] = request_id
+    _, log, _ = invoke(evt, capsys)
+    assert log["correlation_id"] == "req-123"
+
+
+def test_xray_trace_id_is_the_root_of_the_trace_header(database, capsys, monkeypatch):
+    monkeypatch.setenv("_X_AMZN_TRACE_ID", "Root=1-6745a1b2-abcdef0123456789abcdef01;Parent=53995c3f42cd8ad8;Sampled=1")
+    _, log, _ = invoke(event(), capsys)
+    assert log["xray_trace_id"] == "1-6745a1b2-abcdef0123456789abcdef01"
+
+
+def test_tracing_failure_changes_nothing(database, capsys, monkeypatch):
+    """AC-14.6: a broken recorder leaves response and line as without tracing."""
+    import obs
+
+    expected, _, _ = invoke(event(), capsys)
+    monkeypatch.setattr(obs, "_recorder", object())  # every recorder call would raise AttributeError
+    response, log, _ = invoke(event(), capsys)
+    assert json.loads(response["body"]) == json.loads(expected["body"]) and log["status"] == 200

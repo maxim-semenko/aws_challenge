@@ -9,6 +9,7 @@ import pg8000.native
 import pytest
 
 import db
+import envelope
 import embeddings
 import lambda_function
 import user_sync
@@ -125,7 +126,7 @@ def log_line(capsys):
 
 
 def assert_no_values_logged(line, extra=()):
-    text = json.dumps(line)
+    text = envelope.sentinel_text(line)
     for value in [*VALUES, *extra]:
         assert value not in text, value
 
@@ -154,12 +155,16 @@ def test_full_event_is_inserted_with_every_mapped_column(conn, capsys):
     assert conn.closed
 
     line = log_line(capsys)
+    line.pop("_aws")  # EMF block: checked for every line by the conftest fixture (spec 14)
     assert line == {
+        "timestamp": line["timestamp"],
         "level": "INFO",
         "message": "user synced",
-        "function": "aws-challenge-sync",
-        "awsRequestId": "req-789",
-        "eventId": EVENT["id"],
+        "service": "sync",
+        "cold_start": line["cold_start"],
+        "aws_request_id": "req-789",
+        "correlation_id": EVENT["id"],  # EventBridge event id = EventId logged by post-confirmation (spec 14)
+        "xray_trace_id": None,
         "userSub": SUB,
         "outcome": "inserted",
         "invalidFields": [],
@@ -345,7 +350,7 @@ def test_bad_sub_or_email_is_rejected_without_db_call(changes, field, logged_sub
 
     line = log_line(capsys)
     assert line["outcome"] == "rejected"
-    assert line["level"] == "WARNING"
+    assert line["level"] == "WARN"
     assert line["invalidFields"] == [field]
     assert line["userSub"] == logged_sub
     assert "errorClass" not in line
@@ -561,3 +566,26 @@ def test_log_line_has_no_text_or_vector(monkeypatch, conn, capsys):
     assert "0.123" not in text and "0.031" not in text
     for part in ("gender:", "birth year", "1990", "Austria", "170 cm"):
         assert part not in text
+
+
+# --- spec 14: correlation_id, tracing -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("event_id", [None, 42, ""], ids=["missing", "not-string", "empty"])
+def test_correlation_id_falls_back_to_the_request_id_without_event_id(event_id, conn, capsys):
+    event = event_with()
+    if event_id is None:
+        del event["id"]
+    else:
+        event["id"] = event_id
+    invoke(event)
+    assert log_line(capsys)["correlation_id"] == "req-789"
+
+
+def test_tracing_failure_changes_nothing(conn, monkeypatch, capsys):
+    """AC-14.6: a broken recorder leaves the result and the line as without tracing."""
+    import obs
+
+    monkeypatch.setattr(obs, "_recorder", object())  # every recorder call would raise AttributeError
+    assert invoke(event_with()) == {"outcome": "inserted"}
+    assert log_line(capsys)["outcome"] == "inserted"

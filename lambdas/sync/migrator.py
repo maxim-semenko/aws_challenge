@@ -9,7 +9,6 @@ postgres-migrations skill.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import time
 from dataclasses import dataclass
@@ -19,7 +18,9 @@ from typing import Any
 import pg8000.native
 
 import db
+import obs
 
+SERVICE = "sync"
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 FILE_NAME = re.compile(r"^V([1-9][0-9]*)__([a-z0-9_]+)\.sql$")
 ACTIONS = ("migrate", "status")
@@ -170,8 +171,6 @@ def _log(context: Any, state: dict[str, Any], started: float, error: BaseExcepti
     line: dict[str, Any] = {
         "level": "INFO" if error is None else "ERROR",
         "message": "migration run completed",
-        "function": getattr(context, "function_name", None),
-        "awsRequestId": getattr(context, "aws_request_id", None),
         "action": state["action"],
         "applied": state["applied"],
         "current": state["current"],
@@ -183,7 +182,7 @@ def _log(context: Any, state: dict[str, Any], started: float, error: BaseExcepti
         known = isinstance(error, (MigrationError, db.DbConnectError))
         line["message"] = str(error) if known else "unexpected error"
         line["errorClass"] = _error_class(error)
-    print(json.dumps(line, separators=(",", ":")))
+    obs.emit(SERVICE, context, line)
 
 
 def handle(event: Any, context: Any) -> dict[str, Any]:

@@ -56,7 +56,7 @@ other files are in `lambdas/sync/`.
 - **`embed-missing`:** rows `embedding IS NULL ORDER BY id LIMIT 1000`; text-less rows `skipped` (no call, not in
   `remaining`); before each call check `context.get_remaining_time_in_millis() >= 10000` (else `time_budget`); per-row
   `UPDATE … AND embedding IS NULL` in autocommit; `BAD_RESPONSE` continues, any other class stops the run
-  (`bedrock_error: <class>`, log `WARNING`, still a normal return).
+  (`bedrock_error: <class>`, log `WARN`, still a normal return).
 - **`seed`:** per-user `random.Random("seed-<k>")` (SHA-512 seeded, stable across processes and Python 3.12/3.13), so
   user `k` is the same whatever `count`; `uuid5(SEED_NAMESPACE, "seed-<k>")`; batches of 100 rows per parameterised
   `INSERT … ON CONFLICT (id) DO NOTHING RETURNING 1` in one transaction; no vectors (run `embed-missing` afterwards).

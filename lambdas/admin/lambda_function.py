@@ -7,13 +7,13 @@ Payload format 2.0. Checks in this order: claims present and token_use == "acces
 - GET /admin  page of `users` through RDS Proxy (shared db.py: IAM auth token, verified TLS); owner decision
   2026-11-17: the HTTP API has only `GET /admin` and `POST /chat` (curriculum diagram), no `/api` prefix
 
-Errors are RFC 9457 application/problem+json. Every request writes exactly one JSON log line (never the token, the
-Authorization header, e-mail or any other user data, never query results). Rules: the admin-api skill.
+Errors are RFC 9457 application/problem+json. Every request writes exactly one JSON log line (envelope + EMF: shared
+obs.py, spec 14; never the token, the Authorization header, e-mail or any other user data, never query results).
+Rules: the admin-api skill.
 """
 
 from __future__ import annotations
 
-import json
 import re
 import time
 from datetime import date, datetime, timezone
@@ -21,6 +21,7 @@ from typing import Any
 from urllib.parse import parse_qsl
 
 import db
+import obs
 from http_api import (  # shared HTTP helpers (lambdas/shared/http_api.py, T05-02); parse_groups re-exported for tests
     DETAIL_401,
     DETAIL_403,
@@ -35,6 +36,7 @@ from http_api import (  # shared HTTP helpers (lambdas/shared/http_api.py, T05-0
     problem,
 )
 
+SERVICE = "admin"
 ROUTE_USERS = "GET /admin"
 
 PAGE_MAX = 1_000_000
@@ -187,21 +189,17 @@ def _log(
     started: float,
     error: BaseException | None,
 ) -> None:
-    request_context = event.get("requestContext") if isinstance(event, dict) else None
     sub = claims.get("sub") if claims is not None else None
     if status >= 500:
         level, outcome = "ERROR", "failure"
         message = db.ERROR_CONNECT if isinstance(error, db.DbConnectError) else MESSAGE_FAILED
     elif status >= 400:
-        level, outcome, message = "WARNING", "client_error", MESSAGE_DONE
+        level, outcome, message = "WARN", "client_error", MESSAGE_DONE
     else:
         level, outcome, message = "INFO", "success", MESSAGE_DONE
     line: dict[str, Any] = {
         "level": level,
         "message": message,
-        "function": getattr(context, "function_name", None),
-        "awsRequestId": getattr(context, "aws_request_id", None),
-        "apiRequestId": request_context.get("requestId") if isinstance(request_context, dict) else None,
         "userSub": sub if isinstance(sub, str) else None,
         "route": event.get("routeKey") if isinstance(event, dict) else None,
         "status": status,
@@ -210,7 +208,7 @@ def _log(
     }
     if status >= 500 and error is not None:
         line["errorClass"] = _error_class(error)
-    print(json.dumps(line, separators=(",", ":")))
+    obs.emit(SERVICE, context, line, obs.api_request_id(event))
 
 
 def lambda_handler(event: Any, context: Any) -> dict[str, Any]:

@@ -33,7 +33,8 @@ Owner: Cognito console "Confirm account" (AdminConfirmSignUp)
 
 ## Trigger rules (`lambdas/post-confirmation/`)
 
-- Dependencies: only `boto3`/`botocore` from the Lambda runtime → no `requirements.txt`. (The packager still adds
+- Dependencies: `boto3`/`botocore` from the Lambda runtime; `requirements.txt` holds only the X-Ray pins of the
+  shared `obs.py` (T06-01, observability skill; cold start re-measured against the 5 s limit). (The packager still adds
   `shared/db.py` to the zip; the trigger never imports it.)
 - Env: `EVENT_BUS_NAME` only. Read inside the handler; a missing value is a `publish_failed` (`errorClass`
   `KeyError`), never an init error.
@@ -48,7 +49,9 @@ Owner: Cognito console "Confirm account" (AdminConfirmSignUp)
 - EventBridge client created lazily once per environment with `connect_timeout=1`, `read_timeout=2`, standard
   retries, `total_max_attempts=1` (no retry) — worst case ~3 s plus start-up, inside the 5 s Cognito wait and the
   5 s function timeout (ARCH review B1, 2026-11-16); a missed event is re-sent by the re-sync runbook.
-- Log: one JSON line (fields spec 07 §Outputs); `userSub` is the Cognito `sub`; no attribute value.
+- Log: one JSON line via `obs.emit` (fields spec 07 §Outputs, envelope spec 14); `userSub` is the Cognito `sub`;
+  `correlation_id` = `Entries[0].EventId` of `PutEvents` when `published` (else `aws_request_id`), the same id
+  the sync line carries; no attribute value.
 
 ## Sync rules (`lambdas/sync/user_sync.py`, route in `lambda_function.py`)
 
@@ -77,7 +80,8 @@ Owner: Cognito console "Confirm account" (AdminConfirmSignUp)
   `OSError` becomes `UserSyncError("USER_SYNC_FAILED: <SQLSTATE|UNKNOWN>")` (original as `__cause__`, so no foreign
   text with values reaches the function error); anything else is re-raised and logged as `unexpected error`. All of
   them make Lambda retry the async invocation; after the retries the row is missing until a re-sync.
-- Log: one JSON line, `level` INFO (`inserted`/`updated`), WARNING (`rejected`), ERROR (`failure`).
+- Log: one JSON line via `obs.emit`, `level` INFO (`inserted`/`updated`), WARN (`rejected`), ERROR (`failure`);
+  `correlation_id` = the EventBridge event `id` (spec 14).
 
 ## Re-sync / back-fill runbook outline (for devops; owner executes, CLAUDE.md §3.11)
 

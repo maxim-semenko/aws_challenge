@@ -7,6 +7,7 @@ from datetime import datetime
 import botocore.exceptions
 import pytest
 
+import envelope
 import lambda_function
 
 SUB = "8f1c2a3b-0000-4000-8000-000000000001"
@@ -76,7 +77,7 @@ def log_line(capsys):
 
 
 def assert_no_values_logged(line):
-    text = json.dumps(line)
+    text = envelope.sentinel_text(line)
     for value in VALUES:
         assert value not in text, value
 
@@ -119,11 +120,16 @@ def test_confirm_sign_up_puts_one_entry_with_exactly_the_spec_fields(monkeypatch
     assert datetime.fromisoformat(confirmed_at).utcoffset().total_seconds() == 0
 
     line = log_line(capsys)
+    line.pop("_aws")  # EMF block: checked for every line by the conftest fixture (spec 14)
     assert line == {
+        "timestamp": line["timestamp"],
         "level": "INFO",
         "message": "post-confirmation trigger completed",
-        "function": "aws-challenge-post-confirmation",
-        "awsRequestId": "req-123",
+        "service": "post-confirmation",
+        "cold_start": line["cold_start"],
+        "aws_request_id": "req-123",
+        "correlation_id": "e-1",  # EventId of the published entry = event id seen by sync (spec 14)
+        "xray_trace_id": None,
         "triggerSource": "PostConfirmation_ConfirmSignUp",
         "userSub": SUB,
         "outcome": "published",
@@ -234,3 +240,37 @@ def test_client_is_created_lazily_with_bounded_timeouts(monkeypatch):
     assert name == "events"
     assert (config.connect_timeout, config.read_timeout) == (1, 2)
     assert config.retries == {"total_max_attempts": 1, "mode": "standard"}
+
+
+# --- spec 14: correlation_id ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("stub", "trigger"),
+    [
+        (StubEvents(error=RuntimeError("down")), "PostConfirmation_ConfirmSignUp"),
+        (StubEvents(response={"FailedEntryCount": 1, "Entries": [{"ErrorCode": "InternalFailure"}]}),
+         "PostConfirmation_ConfirmSignUp"),
+        (StubEvents(response={"FailedEntryCount": 0, "Entries": [{"EventId": 42}]}), "PostConfirmation_ConfirmSignUp"),
+        (StubEvents(), "PostConfirmation_ConfirmForgotPassword"),
+    ],
+    ids=["raised", "failed-entry", "event-id-not-string", "ignored"],
+)
+def test_correlation_id_falls_back_to_the_request_id(stub, trigger, monkeypatch, capsys):
+    use(monkeypatch, stub)
+    lambda_function.lambda_handler(cognito_event(trigger), Context())
+    line = log_line(capsys)
+    assert line["correlation_id"] == "req-123"
+
+
+def test_tracing_failure_changes_nothing(monkeypatch, capsys):
+    """AC-14.6: botocore is patched at import; a broken recorder never touches the result or the line."""
+    import obs
+    from aws_xray_sdk.core import patcher
+
+    assert "botocore" in patcher._PATCHED_MODULES
+    monkeypatch.setattr(obs, "_recorder", object())  # every recorder call would raise AttributeError
+    use(monkeypatch, StubEvents())
+    event = cognito_event()
+    assert lambda_function.lambda_handler(event, Context()) is event
+    assert log_line(capsys)["outcome"] == "published"

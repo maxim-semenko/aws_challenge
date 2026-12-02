@@ -20,7 +20,9 @@ import pg8000.native
 
 import db
 import embeddings
+import obs
 
+SERVICE = "sync"
 EMBED_MISSING, SEED, SIMILAR = "embed-missing", "seed", "similar"
 ACTIONS = (EMBED_MISSING, SEED, SIMILAR)
 
@@ -264,8 +266,6 @@ def _log(context: Any, state: dict[str, Any], result: dict[str, Any] | None, sta
     line: dict[str, Any] = {
         "level": "INFO",
         "message": f"{action} completed",
-        "function": getattr(context, "function_name", None),
-        "awsRequestId": getattr(context, "aws_request_id", None),
         "action": action,
     }
     if action == EMBED_MISSING:
@@ -274,7 +274,7 @@ def _log(context: Any, state: dict[str, Any], result: dict[str, Any] | None, sta
         line["bedrockCalls"] = state["bedrockCalls"]
         line["bedrockMs"] = state["bedrockMs"]
         if state["bedrockError"] is not None:
-            line["level"] = "WARNING"
+            line["level"] = "WARN"
             line["errorClass"] = state["bedrockError"]
     elif action == SEED:
         line["inserted"] = (result or {}).get("inserted")
@@ -294,7 +294,7 @@ def _log(context: Any, state: dict[str, Any], result: dict[str, Any] | None, sta
         line["level"] = "ERROR"
         line["message"] = str(error) if known else "unexpected error"
         line["errorClass"] = type(error.__cause__ or error).__name__
-    print(json.dumps(line, separators=(",", ":")))
+    obs.emit(SERVICE, context, line)
 
 
 def handle(event: dict[str, Any], context: Any) -> dict[str, Any]:

@@ -10,6 +10,7 @@ from botocore.exceptions import ClientError, EndpointConnectionError, ReadTimeou
 
 import db
 import embeddings
+import envelope
 import lambda_function as lf
 import llm
 from bedrock_stub import StubBedrock, install, unit_vector
@@ -164,7 +165,7 @@ def test_body_errors_are_400_without_echo_and_without_calls(evt, detail, capsys,
     response, body, log = invoke(evt, capsys)
     assert_problem(response, body, 400, detail)
     assert calls == []
-    assert log["level"] == "WARNING" and log["outcome"] == "client_error"
+    assert log["level"] == "WARN" and log["outcome"] == "client_error"
 
 
 def test_500_characters_after_trimming_are_accepted(capsys):
@@ -370,7 +371,7 @@ def test_bedrock_failures(exception, status, error_class, query, capsys, bedrock
     assert_problem(response, body, status, detail)
     assert database.connects == 0 and log["dbMs"] is None
     assert log["errorClass"] == error_class and log["status"] == status
-    assert log["level"] == ("WARNING" if status == 429 else "ERROR")
+    assert log["level"] == ("WARN" if status == 429 else "ERROR")
     assert log["outcome"] == ("client_error" if status == 429 else "failure")
 
 
@@ -405,7 +406,8 @@ def test_vector_query_failure_is_500(capsys, database):
 # --- log line -------------------------------------------------------------------------------------------------------
 
 LOG_KEYS = {
-    "level", "message", "function", "awsRequestId", "apiRequestId", "userSub", "route", "status", "outcome",
+    "timestamp", "level", "message", "service", "cold_start", "aws_request_id", "correlation_id", "xray_trace_id",
+    "_aws", "userSub", "route", "status", "outcome",
     "durationMs", "mode", "queryLength", "queryHash", "embedMs", "llmMs", "dbMs", "inputTokens", "outputTokens",
     "modelId", "rowCount", "truncated", "sqlHash", "guardResult", "errorClass",
 }
@@ -418,10 +420,12 @@ def test_log_line_has_exactly_the_fields_and_no_forbidden_values(query, capsys, 
                                    columns=("email",))
     response, body, log = invoke(event({"query": query}), capsys)
     assert response["statusCode"] == 200
-    assert set(log) == LOG_KEYS
-    assert log["function"] == "aws-challenge-chatbot" and log["awsRequestId"] == "req-1"
-    assert log["apiRequestId"] == "api-1" and log["userSub"] == SUB and log["route"] == "POST /chat"
-    text = json.dumps(log)
+    sql_mode = log["mode"] == "sql"
+    assert set(log) == LOG_KEYS | ({"sql_rows"} if sql_mode else set())  # EMF sql_rows: sql + 200 only (spec 14)
+    assert log.get("sql_rows") == (log["rowCount"] if sql_mode else None)
+    assert log["service"] == "chatbot" and log["aws_request_id"] == "req-1"
+    assert log["correlation_id"] == "api-1" and log["userSub"] == SUB and log["route"] == "POST /chat"
+    text = envelope.sentinel_text(log)
     for forbidden in (query, "secret-token-value", "secret-person", "seed-0001", "Muster", "SELECT", "0.0,0.0"):
         assert forbidden not in text
     assert len(log["queryHash"]) == 16
@@ -441,3 +445,45 @@ def test_non_dict_event_is_401(capsys):
 def test_model_ids_are_code_constants():
     assert embeddings.MODEL_ID == "amazon.titan-embed-text-v2:0"
     assert llm.MODEL_ID == "eu.amazon.nova-micro-v1:0"
+
+
+# --- spec 14: EMF, correlation_id, tracing ---------------------------------------------------------------------------
+
+
+def _metrics(log):
+    return [metric["Name"] for metric in log["_aws"]["CloudWatchMetrics"][0]["Metrics"]]
+
+
+def test_sql_rows_metric_only_for_sql_mode_with_status_200(capsys, converse, database):
+    database.conn = FakeConnection(rows=[(3,)], columns=("count",))
+    _, _, ok = invoke(event({"query": "sql how many users"}), capsys)
+    assert _metrics(ok) == ["durationMs", "sql_rows"] and ok["sql_rows"] == 1
+
+    converse.default = "DELETE FROM users"
+    _, _, rejected = invoke(event({"query": "sql delete everyone"}), capsys)
+    assert rejected["status"] == 400 and _metrics(rejected) == ["durationMs"] and "sql_rows" not in rejected
+
+    database.conn = FakeConnection(statement_error=db_error("42703"))
+    converse.default = "SELECT age FROM users"
+    _, _, failing = invoke(event({"query": "sql ages"}), capsys)
+    assert failing["status"] == 400 and "sql_rows" not in failing
+
+    _, _, vector = invoke(event({"query": "gender: female"}), capsys)
+    assert vector["status"] == 200 and _metrics(vector) == ["durationMs"]
+
+
+def test_correlation_id_falls_back_to_the_lambda_request_id(capsys):
+    evt = event({"query": "x"})
+    del evt["requestContext"]["requestId"]
+    _, _, log = invoke(evt, capsys)
+    assert log["correlation_id"] == "req-1"
+
+
+def test_tracing_failure_changes_nothing(capsys, monkeypatch, database):
+    """AC-14.6: a broken recorder leaves response and line as without tracing."""
+    import obs
+
+    expected, _, _ = invoke(event({"query": "gender: female"}), capsys)
+    monkeypatch.setattr(obs, "_recorder", object())  # every recorder call would raise AttributeError
+    response, _, log = invoke(event({"query": "gender: female"}), capsys)
+    assert json.loads(response["body"])["rows"] == json.loads(expected["body"])["rows"] and log["status"] == 200

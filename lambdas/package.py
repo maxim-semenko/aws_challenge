@@ -59,8 +59,9 @@ def _install_requirements(requirements: Path, target: Path) -> None:
             "--requirement", str(requirements),
             "--target", str(target),
             "--no-deps", "--no-compile", "--only-binary=:all:",
-            # Wheels must support the Lambda runtime (Python 3.12), not only the build interpreter.
-            "--python-version", "3.12",
+            # Wheels must support the Lambda runtime (Python 3.12), not only the build interpreter; platform "any"
+            # makes pip choose pure py3-none-any wheels (e.g. wrapt) instead of Windows binaries.
+            "--python-version", "3.12", "--platform", "any",
             "--disable-pip-version-check", "--quiet",
         ],
         check=True,

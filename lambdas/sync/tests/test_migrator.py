@@ -296,10 +296,12 @@ def test_handler_migrates_packaged_files_closes_connection_and_logs_one_line(mon
     assert result == {"applied": [1, 2], "current": 2}
     assert conn.closed
     (line,) = log_lines(capsys)
-    assert {k: line[k] for k in ("level", "function", "awsRequestId", "action", "applied", "current", "outcome")} == {
+    assert {k: line[k] for k in ("level", "service", "aws_request_id", "correlation_id", "action", "applied",
+                                 "current", "outcome")} == {
         "level": "INFO",
-        "function": "aws-challenge-sync",
-        "awsRequestId": "req-123",
+        "service": "sync",
+        "aws_request_id": "req-123",
+        "correlation_id": "req-123",  # direct invoke: aws_request_id (spec 14)
         "action": "migrate",
         "applied": [1, 2],
         "current": 2,

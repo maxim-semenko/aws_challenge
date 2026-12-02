@@ -1,0 +1,5 @@
+# Runtime dependencies packaged into the zip (pure Python, every transitive dependency pinned; installed with
+# --no-deps). boto3/botocore come from the Lambda runtime and are not listed here. See the python-lambda skill.
+# X-Ray SDK for the shared obs.py (spec 14, observability skill); pure wheels via package.py --platform any.
+aws-xray-sdk==2.16.0
+wrapt==2.5.2

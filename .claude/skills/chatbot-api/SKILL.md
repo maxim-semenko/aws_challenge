@@ -110,7 +110,9 @@ transaction). Layout, packaging, DB helper: [python-lambda](../python-lambda/SKI
 
 ## Log line
 
-Exactly the fields of spec 12 §Outputs "Log line", always all keys (null when not reached), one line from `finally`.
+Exactly the fields of spec 12 §Outputs "Log line", always all keys (null when not reached), one line from `finally`
+through `obs.emit` (envelope + EMF: observability skill, spec 14; `correlation_id` = `requestContext.requestId`;
+`level` `WARN` for 4xx/429). EMF `sql_rows` (= `rowCount`) is added only for `mode` `sql` with status 200.
 `queryHash` = first 16 hex of SHA-256 of the trimmed query, `sqlHash` = the same of the executed SQL; `errorClass` =
 Bedrock class (429/502), DB exception class name (400 from SQL, 500; for `DbConnectError` the class of its cause).
 `message`: `request completed` (2xx/4xx incl. 429), `BEDROCK_FAILED` (502), `DB_CONNECT_FAILED` or `INTERNAL_ERROR`

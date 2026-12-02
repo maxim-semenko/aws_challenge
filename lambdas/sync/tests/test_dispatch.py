@@ -107,12 +107,14 @@ def test_other_events_are_unsupported_without_connecting(event, no_connect, monk
         lambda_function.lambda_handler(event, Context())
 
     (line,) = log_lines(capsys)
-    assert set(line) == {"level", "message", "function", "awsRequestId", "outcome", "durationMs"}
-    assert {k: line[k] for k in ("level", "message", "function", "awsRequestId", "outcome")} == {
+    assert set(line) == {"timestamp", "level", "message", "service", "cold_start", "aws_request_id",
+                         "correlation_id", "xray_trace_id", "outcome", "durationMs", "_aws"}
+    assert {k: line[k] for k in ("level", "message", "service", "aws_request_id", "correlation_id", "outcome")} == {
         "level": "ERROR",
         "message": "UNSUPPORTED_EVENT",
-        "function": "aws-challenge-sync",
-        "awsRequestId": "req-456",
+        "service": "sync",
+        "aws_request_id": "req-456",
+        "correlation_id": "req-456",  # no UserConfirmed id: aws_request_id (spec 14)
         "outcome": "failure",
     }
     assert isinstance(line["durationMs"], int)
