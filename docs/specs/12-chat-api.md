@@ -132,6 +132,8 @@ rows with a NULL distance are dropped.
 or `ACCEPTED`), `errorClass` (Bedrock error class of spec 10 / DB exception class name on 4xx-from-SQL, 429, 5xx).
 Never: the token, headers, the query text, the model's answer or the SQL text, row values, the vector.
 
+> **Week 6 note (2026-11-26, [spec 14](14-observability.md)):** from T06-01 on, the envelope keys of this line follow spec 14 §Outputs — `function` → `service`, `awsRequestId` → `aws_request_id`, `apiRequestId` / `eventId` → `correlation_id`, plus `timestamp`, `cold_start`, `xray_trace_id` and the EMF block; `WARNING` → `WARN`. The other fields are unchanged. Log retention 7 days from T06-02 (owner, 2026-11-27; the Week 5 AC was verified with 14 days).
+
 ## Behaviour
 
 1. API Gateway answers the CORS preflight, applies the JWT authorizer, invokes `aws-challenge-chatbot` (payload 2.0,

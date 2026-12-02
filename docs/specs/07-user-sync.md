@@ -65,6 +65,8 @@ Unknown keys in `detail` or `detail.attributes` are ignored by the Sync Lambda.
 
 Never logged: e-mail, names, gender, birth date, country, height, weight, the event detail, tokens.
 
+> **Week 6 note (2026-11-26, [spec 14](14-observability.md)):** from T06-01 on, the envelope keys of this line follow spec 14 §Outputs — `function` → `service`, `awsRequestId` → `aws_request_id`, `apiRequestId` / `eventId` → `correlation_id`, plus `timestamp`, `cold_start`, `xray_trace_id` and the EMF block; `WARNING` → `WARN`. The other fields are unchanged.
+
 **Sync function errors** (the Lambda error message; same style as spec 06 §Outputs; never a value or foreign driver
 text; every one of them makes Lambda retry the async invocation):
 

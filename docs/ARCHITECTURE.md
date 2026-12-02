@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — AWS Challenge
 
-Status: **draft v0.14 (2026-11-25, owner: ADR-021 direct model call and ADR-022 Nova Micro Accepted; v0.13 2026-11-25: Week 5 planned; v0.12 2026-11-18: ADR-019, ADR-020 Accepted)**. This file holds the system-wide principles, components and ADRs. Decisions
+Status: **draft v0.16 (2026-11-27, owner: ADR-012 revised and ADR-023 Accepted, ADR-015 library list amended; v0.15 2026-11-26: Week 6 planned; v0.14 2026-11-25, owner: ADR-021 direct model call and ADR-022 Nova Micro Accepted; v0.12 2026-11-18: ADR-019, ADR-020 Accepted)**. This file holds the system-wide principles, components and ADRs. Decisions
 marked *Proposed* need the owner's confirmation and are not implemented before that. Feature-level detail lives in
 [design/](design/) (one doc per feature, written before coding), behaviour in [specs/](specs/), open decisions and
 risks in [RISKS.md](RISKS.md), work in [PLAN.md](PLAN.md).
@@ -53,7 +53,7 @@ Only the current week is planned ([PLAN.md](PLAN.md)); later rows are input for 
 | 3 | REST API + data: Admin Lambda ↔ RDS Proxy; Sync chain Cognito → **EventBridge** → Lambda | [requirements](requirements/week-03-rest-api-data.md); done 2026-11-17 — designs [user-sync](design/user-sync.md), [admin-api](design/admin-api.md) |
 | 4 | Create the `pgvector` extension; a function generates **1536-dimensional** vectors stored in `users.embedding`; similarity query `ORDER BY embedding <-> $1 LIMIT 5`; the Sync Lambda calls Bedrock Titan Embeddings (or Claude 3.5 Sonnet) on insert/update; `ivfflat` or `hnsw` index; check latency on 1000 records | [requirements](requirements/week-04-vectorisation.md); planned 2026-11-17 — design [vectorisation](design/vectorisation.md) (Accepted 2026-11-18; ADR-019, ADR-020) |
 | 5 | SPA search component → Chatbot Lambda → Bedrock Agent (NL→SQL if the query contains the keyword "sql", otherwise embedding similarity). Goals: results < 1 s; "users similar to …" returns the correct TOP-5; API Gateway timeout 29 s, Lambda 30 s; log latency and token count | [requirements](requirements/week-05-semantic-search.md); planned 2026-11-25 — design [semantic-search](design/semantic-search.md) (Accepted 2026-11-25; ADR-021, ADR-022) |
-| 6 | JSON logs (Powertools Logger, Lambda advanced logging controls), CloudWatch Logs Insights, X-Ray service map | not planned |
+| 6 | Logging: one log format (JSON + EMF) and X-Ray tracing for all functions; alerts. Goals: structured logs with level, service, correlation_id; Logs Insights result < 2 s; X-Ray map Browser → CloudFront → API Gateway → Lambda → RDS | [requirements](requirements/week-06-logging.md); planned 2026-11-26 — design [observability](design/observability.md) (Accepted 2026-11-27; Q-24 … Q-27 answered; ADR-012, ADR-023) |
 
 Notes for later planning:
 - Week 3 says "REST API", while G4 and Week 2 say "HTTP API Gateway": ADR-003 (HTTP API) is kept; "REST" is read as
@@ -114,6 +114,7 @@ Deviations from the curriculum or the challenge diagram:
 | Week 5 task: NL → SQL / vector "through a Bedrock Agent" | `chatbot` calls the model directly (`bedrock-runtime` `Converse`), no agent | step S2 says "Bedrock LLM → SQL"; one call instead of an agent loop; no second endpoint or agent resources; cheaper and faster (ADR-021, owner 2026-11-25) |
 | Week 5 materials: Claude 3 Sonnet | Amazon Nova Micro through the EU inference profile `eu.amazon.nova-micro-v1:0` | Claude 3 Sonnet / Haiku not usable in eu-west-1 (lifecycle); cheapest model without Marketplace; the curriculum sets no model requirement (ADR-022, owner 2026-11-25) |
 | Week 5 W5-G1: results < 1 s | < 1 s targeted for the vector path (warm); the `sql` path (one LLM call) ≈ 1–4 s, no < 1 s target | an LLM call alone takes longer than 1 s (design semantic-search §6) |
+| Week 6 W6-G3 / S5: X-Ray map Browser → CloudFront → API Gateway → Lambda → RDS; tracing "in API Gateway" | *Accepted (ADR-023, owner 2026-11-27):* X-Ray map from the Lambda functions on (functions → `aws-challenge-db`, Bedrock, EventBridge); Browser, CloudFront and API Gateway are not X-Ray nodes; API Gateway → Lambda correlated by logs (`correlation_id`) | HTTP APIs do not support X-Ray tracing (ADR-003 keeps the HTTP API); CloudFront emits no segments; a Browser node needs CloudWatch RUM (cost, console, SPA change) |
 
 ---
 
@@ -162,8 +163,11 @@ throttling are deferred to Week 6 (owner, 2026-11-17).
 - 401 responses produced by the authorizer have the fixed body `{"message":"Unauthorized"}` (HTTP API has no
   gateway responses) — a known exception to the problem+json rule of CLAUDE.md §6.
 - CORS: only the Amplify app domain and `http://localhost:5173`.
-- Access logs as JSON in CloudWatch; `requestId` equals `apiRequestId` in Lambda logs (Week 6).
-- Stage throttling: 50 rps / burst 100 (learning workload; Week 6). Integration timeout of `POST /chat` 29 s (Week 5, T05-01).
+- Access log as JSON in CloudWatch; its `correlation_id` (`$context.requestId`) equals the Lambda line's
+  `correlation_id` (Week 6, [Q-27](RISKS.md#q-27) answered 2026-11-27; format in [spec 14](specs/14-observability.md)).
+- Stage throttling 50 rps / burst 100: deferred to Week 6 on 2026-11-17, **not** in Week 6 (owner 2026-11-27; not in
+  its curriculum; [Q-27](RISKS.md#q-27)). Integration timeout of `POST /chat` 29 s (Week 5, T05-01).
+- No X-Ray tracing: not supported for HTTP APIs (Week 6 deviation, ADR-023 Accepted).
 
 ### 3.4 Cognito User Pool
 - E-mail as the sign-in (username) attribute, new accounts confirmed by the owner in the console (no code in the
@@ -276,14 +280,22 @@ and its HNSW index (V2, [spec 10](specs/10-embeddings.md)).
 
 ## 9. Observability (G8)
 
-- **Format:** one line = one JSON object on Lambda stdout → CloudWatch Logs; API Gateway access logs in JSON.
-  Week 6 standardises on Powertools Logger with Lambda advanced logging controls (ADR-012).
-- **Correlation:** `apiRequestId` (API GW `$context.requestId`) → `awsRequestId` (Lambda) → `userSub`; X-Ray trace id
-  from Week 6.
+- **Format:** one line = one JSON object per invocation on Lambda stdout → CloudWatch Logs, with EMF metrics inside the
+  same line; Lambda log format JSON (advanced logging controls). Week 6 (design [observability](design/observability.md),
+  [spec 14](specs/14-observability.md)): common envelope `timestamp`, `level`, `message`, `service`, `cold_start`,
+  `aws_request_id`, `correlation_id`, `xray_trace_id` from a shared wrapper (ADR-012 revised, Accepted); API Gateway
+  access log in JSON ([Q-27](RISKS.md#q-27)).
+- **Correlation:** `correlation_id` = API GW `$context.requestId` (API functions) / EventBridge event id (trigger →
+  sync) / `aws_request_id` (direct invokes); `xray_trace_id` links a line to its trace; `userSub` where known.
 - **What is logged:** one line per request (route, status, duration); Bedrock calls (model, tokens, latency — Week 5);
   vector search (latency, result count); errors with the error class.
-- **Retention:** ≥ 7 days (curriculum); 14 days proposed for every log group.
-- Logs Insights queries and the X-Ray service map: Week 6.
+- **Metrics:** EMF namespace `aws-challenge`, only inside invocation lines (metric list: spec 14 §Outputs).
+- **Tracing:** X-Ray active tracing on all functions plus DB/Bedrock/EventBridge subsegments, default sampling
+  (ADR-023 Accepted).
+- **Alerting:** one alarm `aws-challenge-errors` (≥ 1 error/s over 5 min) → SNS e-mail ([Q-26](RISKS.md#q-26)).
+- **Retention:** ≥ 7 days (curriculum); exactly 7 days for every log group from Week 6 (owner economy directive,
+  2026-11-27; value in spec 14). Log groups set to 14 days in Weeks 3–5 are switched by T06-02.
+- Saved Logs Insights queries `aws-challenge/errors`, `/request`, `/latency` (Week 6).
 
 ---
 
@@ -313,10 +325,10 @@ and its HNSW index (V2, [spec 10](specs/10-embeddings.md)).
 | ADR-009 | Region | **Decided by the Week 1 build** | `eu-west-1` (Ireland), single region (§4) |
 | ADR-010 | LLM chatbot | **Superseded** by the curriculum (Week 5) | (was: semantic search only, Agent as stretch); Week 5 design: ADR-021, ADR-022 |
 | ADR-011 | User synchronisation | **Rejected** (2026-11-12) | (was: PostConfirmation trigger without EventBridge); the curriculum requires EventBridge, wiring per ADR-016 |
-| ADR-012 | Log format | **Proposed** | Powertools Logger + Lambda advanced logging controls (JSON), confirmed in Week 6 |
+| ADR-012 | Log format | **Accepted** (revised 2026-11-26; accepted 2026-11-27, owner, [Q-24](RISKS.md#q-24) A) | One JSON line per invocation with a common envelope and EMF, from an own shared wrapper `lambdas/shared/obs.py` (no Powertools) + Lambda log format JSON |
 | ADR-013 | User profile store | **Accepted** (2026-11-12) | Week 2: Cognito attributes are the only store, the personal page reads them in the SPA; Week 3 adds the PostgreSQL copy |
 | ADR-014 | SPA auth UI | **Accepted** (2026-11-12) | Own screens on `aws-amplify/auth` APIs; `@aws-amplify/ui-react` removed |
-| ADR-015 | Server code | **Accepted** (2026-11-12; revised 2026-11-16, owner) | Python 3.12 Lambda functions `admin`, `chatbot`, `sync` + trigger `post-confirmation`, zip deploys, no backend application |
+| ADR-015 | Server code | **Accepted** (2026-11-12; revised 2026-11-16, owner; library list amended 2026-11-27, owner) | Python 3.12 Lambda functions `admin`, `chatbot`, `sync` + trigger `post-confirmation`, zip deploys, no backend application |
 | ADR-016 | User sync wiring | **Accepted** (2026-11-13, [Q-17](RISKS.md#q-17) A) | PostConfirmation trigger (outside the VPC) → `PutEvents` → custom bus → rule → Sync Lambda |
 | ADR-017 | Migrations | **Accepted** (2026-11-13, [Q-16](RISKS.md#q-16) A; revised 2026-11-16, owner) | Versioned SQL files applied by a Python runner module inside `aws-challenge-sync`, on the owner's direct invoke |
 | ADR-018 | API routes | **Accepted** (2026-11-17, owner) | Routes exactly as in the curriculum diagram: `GET /admin` (users list, group `admin`) and `POST /chat`; no `/api` prefix, no `/api/me` (role from the token) |
@@ -324,6 +336,7 @@ and its HNSW index (V2, [spec 10](specs/10-embeddings.md)).
 | ADR-020 | Network path to Bedrock | **Accepted** (2026-11-18, owner; [Q-20](RISKS.md#q-20)) | Interface VPC endpoint `bedrock-runtime` in one private subnet, private DNS, SG 443 from the Lambda SG, **created on demand** per working session; `sync` fails fast without it; no NAT |
 | ADR-021 | Week 5 orchestration | **Accepted** (2026-11-25, owner; [Q-21](RISKS.md#q-21) A) | `chatbot` calls Bedrock directly (`bedrock-runtime` `Converse` for NL → SQL, Titan V2 for vectors); no Bedrock Agent — deviation from the task line |
 | ADR-022 | Week 5 LLM model | **Accepted** (2026-11-25, owner; [Q-22](RISKS.md#q-22)) | Amazon Nova Micro through the EU geo inference profile `eu.amazon.nova-micro-v1:0`, temperature 0, ≤ 300 output tokens; Nova Lite as fallback |
+| ADR-023 | Week 6 tracing scope | **Accepted** (2026-11-27, owner; [Q-25](RISKS.md#q-25) A) | X-Ray active tracing on all four functions + X-Ray SDK subsegments (botocore, DB); Browser, CloudFront, API Gateway not traceable with the HTTP API — deviation from W6-G3 |
 
 **ADR-001 — IaC (Deferred).** Week 1 was built in the console and Week 2 is built by the owner from console runbooks
 (Q-12 C; agents have no AWS access, so IaC code will be deployed by the owner too). A dedicated task (T00-03) codifies the existing resources once the tool is chosen in
@@ -444,9 +457,32 @@ region, conditioned on `bedrock:InferenceProfileArn`. *Alternatives:* Nova Lite 
 Marketplace; requests may be served in another EU region (data stays in the EU geography); an SCP blocking a
 destination region breaks the `sql` mode (R-20). Detail: [design/semantic-search](design/semantic-search.md) §2.
 
-**ADR-012 — Logs (Proposed).** Week 6 names Powertools Logger and Lambda advanced logging controls (ALC). To confirm
-then: how ALC JSON format combines with Powertools JSON without double wrapping ([R-10](RISKS.md#2-risk-register)).
-Until Week 6 handlers print one JSON line per invocation with the standard library.
+**ADR-012 — Log format (Accepted 2026-11-27, owner, [Q-24](RISKS.md#q-24) A; revised 2026-11-26 for Week 6).** *Context:* Week 6 S1 allows
+"Powertools logger or an own JSON wrapper" with `cold_start` and `aws_request_id`; S2 asks for Lambda's JSON log
+format; S3 for EMF metrics. All four functions already print one JSON line per invocation. AWS docs (2026-11-26): with
+log format JSON, `print` output is not re-encoded, lines that are already JSON stay as they are, and level filtering
+needs `level` + an RFC 3339 `timestamp` in the line (R-10 answered by design). *Decision (Q-24 A):* a
+shared zero-dependency wrapper `lambdas/shared/obs.py` adds the envelope (`timestamp`, `level`, `message`, `service`,
+`cold_start`, `aws_request_id`, `correlation_id`, `xray_trace_id`) and the EMF block to the existing line; every
+function sets log format JSON with application/system level INFO. *Alternatives:* Powertools Logger + Metrics in each
+zip (+≈ 1 MB, different key names, rewrite of the log calls); Powertools as a managed layer (console work per
+function). *Consequences:* one line per invocation stays; envelope names snake_case as the curriculum, function fields
+camelCase; `awsRequestId`/`apiRequestId`/`eventId`/`function` are replaced (spec 14; CLAUDE.md §7 edited with the
+owner's approval 2026-11-27); Powertools is not used (ADR-015's library list amended); economy (owner): 5 EMF metrics
+with the single dimension `service`, retention 7 days. Detail: [design/observability](design/observability.md) §1–§3.
+
+**ADR-023 — Tracing scope (Accepted 2026-11-27, owner, [Q-25](RISKS.md#q-25) A; drafted 2026-11-26).** *Context:* W6-G3 wants the X-Ray map Browser →
+CloudFront → API Gateway → Lambda → RDS and S5 tracing "in every Lambda and in API Gateway"; HTTP APIs do not support
+X-Ray (ADR-003), CloudFront emits no segments; Lambda active tracing shows only the function; `pg8000.native` is not
+covered by the SDK patch; the X-Ray SDKs are in maintenance mode (EOS 2027-02-25, R-23). *Decision:*
+active tracing on all four functions with default sampling (no custom rules, groups or Insights); `aws-xray-sdk` (pinned, pure wheels via `package.py --platform any`) patches
+`botocore` and the code opens one remote subsegment `aws-challenge-db` per DB phase (no SQL text). Browser, CloudFront
+and API Gateway are a deviation accepted by the owner; the API Gateway → Lambda link is shown by the access log's
+`correlation_id`.
+*Alternatives:* active tracing only (no RDS node); own UDP subsegment emitter; ADOT layer; CloudWatch RUM for the
+browser; migrating to a REST API (contradicts ADR-003). *Consequences:* two more pins in every zip; the trigger's cold
+start re-measured (R-02); VPC delivery of subsegments verified (R-22); OpenTelemetry migration later if the project
+continues past 2027-02. Detail: [design/observability](design/observability.md) §5.
 
 **ADR-013 — User profile store (Accepted 2026-11-12, owner).** Week 2: registration data lives only in Cognito
 (standard + custom attributes); the personal page reads it in the SPA with `fetchUserAttributes`; `GET /api/me`
@@ -474,7 +510,8 @@ part of any deploy. Local tests and packaging run on Python 3.13 (the owner's `p
 code must stay 3.12-compatible (no 3.13-only API) and every pinned package must support 3.12 (python-lambda skill).
 *Library proposal (the owner may adjust; fixed per function in `requirements.txt` by the task that adds it):*
 `boto3` from the Lambda runtime; `pg8000` (pure-Python PostgreSQL driver, no native build, so a zip built on Windows
-runs on Lambda); Powertools for AWS Lambda (Python) Logger from Week 6 (ADR-012); `pytest` for tests; no linter (owner, 2026-11-12). *Alternatives:* Spring Boot in Lambda (ADR-002: 4–8 s cold start, SnapStart, never
+runs on Lambda); from Week 6 an own zero-dependency log wrapper `lambdas/shared/obs.py` instead of Powertools
+(ADR-012, amended 2026-11-27, owner) and `aws-xray-sdk` + `wrapt` for tracing (ADR-023); `pytest` for tests; no linter (owner, 2026-11-12). *Alternatives:* Spring Boot in Lambda (ADR-002: 4–8 s cold start, SnapStart, never
 compiled); plain Java 21 handlers (rewrite of working code, JVM cold start against the 5 s Cognito trigger limit);
 Node.js/TypeScript (same language as the SPA, but the existing code is Python). *Consequences:* no Gradle, Spring or
 Java tests for server code; `psycopg` binary wheels are avoided (they need a Linux build); database integration
@@ -493,4 +530,4 @@ tests and migrations are decided with the first schema (ADR-017).
 | G5 | RDS Proxy, RDS | Week 1 — [spec 02](specs/02-database-connectivity.md); Week 3 — [spec 06](specs/06-users-table-and-migrations.md), [spec 08](specs/08-admin-api.md) | Lambda connects only to the proxy endpoint (Week 3: IAM auth, no secret in the function) |
 | G6 | pgvector, HNSW / IVFFlat | Week 4 — [spec 10](specs/10-embeddings.md), [spec 11](specs/11-similarity-check.md); Week 5 — search from the SPA, [spec 12](specs/12-chat-api.md) | similarity query uses the index; latency on 1000 records recorded |
 | G7 | Bedrock embeddings | Week 4 — [spec 10](specs/10-embeddings.md) (Titan Text Embeddings V2, 1024 dims — ADR-019); Week 5 — query embedding in `chatbot`, [spec 12](specs/12-chat-api.md) | embedding computed by the Sync Lambda on insert/update |
-| G8 | CloudWatch, JSON logs, X-Ray | Week 1 (log groups); Week 3 (API access log, handler log lines — [spec 07](specs/07-user-sync.md), [spec 08](specs/08-admin-api.md)); Week 5 (latency and tokens — [spec 12](specs/12-chat-api.md)); Week 6 | one request traced by `apiRequestId` through API GW → Lambda → DB/Bedrock |
+| G8 | CloudWatch, JSON logs, X-Ray | Week 1 (log groups); Week 3 (API access log, handler log lines — [spec 07](specs/07-user-sync.md), [spec 08](specs/08-admin-api.md)); Week 5 (latency and tokens — [spec 12](specs/12-chat-api.md)); Week 6 — [spec 14](specs/14-observability.md) | one request traced by `correlation_id` through API GW access log → Lambda → DB/Bedrock (X-Ray from the function on, ADR-023) |

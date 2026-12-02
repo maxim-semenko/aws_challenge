@@ -29,8 +29,8 @@ decisions with rationale and alternatives; the project owner (Max) decides.
 
 Goal — "You Build It, You Run It": build, configure and securely deploy a cloud application on AWS covering
 G1–G8 (ARCHITECTURE.md §1, §12). The work arrives as weekly curriculum assignments; **only the current week is
-planned** (Week 5 — semantic search form — closed 2026-11-26; next: Week 6, not planned yet; Week 4 closed
-2026-11-25).
+planned** (Week 6 — logging — planned 2026-11-26, unblocked 2026-11-27: design Accepted, ADR-012/ADR-023; Week 5
+closed 2026-11-26).
 
 ## 3. Working rules (mandatory)
 
@@ -59,7 +59,7 @@ planned** (Week 5 — semantic search form — closed 2026-11-26; next: Week 6, 
 | Area | Choice | Status |
 |---|---|---|
 | Server code | Python 3.12 AWS Lambda functions `admin`, `chatbot`, `sync` (also applies the SQL migrations, ADR-017), `post-confirmation` (ADR-016), zip deploys, one directory per function under `lambdas/`; no backend application (ADR-015) | accepted |
-| Lambda libraries | `boto3` (runtime), `pg8000`, `sqlglot` (chatbot only, SQL guard — design semantic-search), Powertools for AWS Lambda (Python) Logger from Week 6, `pytest` | proposed in ADR-015 |
+| Lambda libraries | `boto3` (runtime), `pg8000`, `sqlglot` (chatbot only, SQL guard — design semantic-search), `aws-xray-sdk` + `wrapt` (Week 6, ADR-023); own log wrapper `shared/obs.py` (ADR-012), `pytest` | proposed in ADR-015 |
 | AWS SDK | `boto3` in Lambdas; JS SDK v3 only through `aws-amplify` | accepted |
 | Database | RDS PostgreSQL 14 (Week 1 build, R-14); pgvector from Week 4, `vector(1024)`, Titan V2, ADR-019; versioned SQL migrations `V<n>__<description>.sql`, tool per Q-16 | — |
 | Frontend | React 19, Vite 6, TypeScript 5.8 strict, React Router 7, TanStack Query 5, `aws-amplify` 6 — Vite SPA, no Next.js / Server Components; npm (Gradle Wrapper 9.8.2 only wraps the npm scripts in `frontend/build.gradle`) | accepted |
@@ -111,7 +111,7 @@ ARCHITECTURE.md §6, field-level detail in the feature design doc (API Design) a
 - **Secrets:** only in AWS Secrets Manager; never in code, config files, env var values, logs or Git.
 - **Database:** schema only via versioned SQL migrations `V<n>__<description>.sql` (tool per Q-16); no schema
   changes by hand.
-- **Logging:** one JSON object per line; correlation fields `awsRequestId`, `apiRequestId`, `userSub`. Never log
+- **Logging:** one JSON object per line; correlation fields `aws_request_id`, `correlation_id`, `userSub`; envelope per spec 14. Never log
   tokens, passwords, connection strings with credentials or full user queries (length/hash only).
 - **AWS resources:** names `aws-challenge-<name>` (single environment, as built in Week 1); tags `project`, `env`,
   `owner`; every change as a console runbook executed by the owner (§3.11) until IaC exists (T00-03); no console code

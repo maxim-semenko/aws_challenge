@@ -54,6 +54,8 @@ Any other key, type or value → `SEED_BAD_REQUEST` / `SIMILAR_BAD_REQUEST`.
 adds `inserted`, `seeded`; `similar` adds `rows`, `withEmbedding`, `defaultScan`, `defaultMs`, `indexScan`, `indexMs`.
 Never ids of the result, vectors or attribute values.
 
+> **Week 6 note (2026-11-26, [spec 14](14-observability.md)):** from T06-01 on, the envelope keys of this line follow spec 14 §Outputs — `function` → `service`, `awsRequestId` → `aws_request_id`, `apiRequestId` / `eventId` → `correlation_id`, plus `timestamp`, `cold_start`, `xray_trace_id` and the EMF block; `WARNING` → `WARN`. The other fields are unchanged.
+
 ## Behaviour
 
 1. `seed`: generate users 1…`count` and insert them in one transaction with parameterised multi-row inserts; no

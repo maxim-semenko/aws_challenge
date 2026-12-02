@@ -174,7 +174,7 @@ excluded and reported separately.
 
 ### 7. Logging (S4)
 
-One JSON line per request (log group `/aws/lambda/aws-challenge-chatbot`, retention 14 days): correlation
+One JSON line per request (log group `/aws/lambda/aws-challenge-chatbot`, retention 14 days; 7 days from Week 6, spec 14): correlation
 (`awsRequestId`, `apiRequestId`, `userSub`), `route`, `status`, `outcome`, `durationMs`, `mode`, `queryLength`,
 `queryHash`, `embedMs`, `llmMs`, `dbMs`, `inputTokens`, `outputTokens`, `modelId`, `rowCount`, `truncated`, `sqlHash`,
 `guardResult`, `errorClass`. **Never** the query text, the generated SQL text, row values, the vector or the token

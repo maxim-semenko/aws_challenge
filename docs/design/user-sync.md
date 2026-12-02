@@ -108,7 +108,8 @@ the SPA has no edit feature; drift is accepted ([R-12](../RISKS.md#2-risk-regist
 Until Week 6 (Powertools) every function prints **one JSON line per invocation** with the standard library:
 `level`, `message`, `function`, `awsRequestId`, `userSub` (where known), `outcome`, `durationMs`, `errorClass`
 (on failure), plus function-specific fields from the specs. Never: tokens, passwords, the auth token, e-mail, names,
-birth date or any attribute **value** (field names only). Log groups `/aws/lambda/<function>`, retention 14 days.
+birth date or any attribute **value** (field names only). Log groups `/aws/lambda/<function>`, retention 14 days
+(7 days from Week 6, T06-02 — [spec 14](../specs/14-observability.md); envelope names there too).
 
 ### 5. Code layout and packaging (ADR-015)
 
@@ -160,7 +161,7 @@ No HTTP endpoint (the users list is in [admin-api](admin-api.md)). Contracts:
   EventBridge bus `aws-challenge-events` and rule `aws-challenge-user-confirmed`; PostConfirmation trigger on the pool.
 - **Changed AWS resources:** RDS Proxy (IAM authentication required, Require TLS); `aws-challenge-sync` (runtime stays
   3.12, code from Git, env vars, role: `rds-db:connect` instead of any Secrets Manager permission, timeout 60 s); log
-  retention 14 days.
+  retention 14 days (7 days from Week 6, spec 14).
 - **Repository:** `lambdas/shared/`, `lambdas/sync/` (dispatcher, runner module `migrator.py`,
   `migrations/V1__create_users.sql`, upsert), `lambdas/post-confirmation/`, packaging script, `docker-compose.yml`
   (PostgreSQL 14).

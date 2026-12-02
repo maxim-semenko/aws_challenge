@@ -28,6 +28,8 @@ Manager, and that every function logs to CloudWatch.
 | `chatbot`, `sync` | `{"status": "ok"}` | — |
 | Log line (every invocation) | one JSON object: `level`, `message`, `function`, `awsRequestId`, `durationMs`, `outcome` | in `/aws/lambda/<function>`, retention ≥ 7 days (S7) |
 
+> **Week 6 note (2026-11-26, [spec 14](14-observability.md)):** from T06-01 on, the envelope keys of this line follow spec 14 §Outputs — `function` → `service`, `awsRequestId` → `aws_request_id`, `apiRequestId` / `eventId` → `correlation_id`, plus `timestamp`, `cold_start`, `xray_trace_id` and the EMF block; `WARNING` → `WARN`. The other fields are unchanged.
+
 ## Behaviour
 
 1. `admin` is invoked.

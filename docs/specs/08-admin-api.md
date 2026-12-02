@@ -71,6 +71,8 @@ Fixed API Gateway bodies (exception, ARCHITECTURE §3.3): authorizer 401 `{"mess
 (route key), `status`, `durationMs`, `outcome` (`success` / `client_error` / `failure`), `errorClass` (on 5xx).
 Never: the token, the `Authorization` header, e-mail or other user data, query results.
 
+> **Week 6 note (2026-11-26, [spec 14](14-observability.md)):** from T06-01 on, the envelope keys of this line follow spec 14 §Outputs — `function` → `service`, `awsRequestId` → `aws_request_id`, `apiRequestId` / `eventId` → `correlation_id`, plus `timestamp`, `cold_start`, `xray_trace_id` and the EMF block; `WARNING` → `WARN`. The other fields are unchanged. Log retention 7 days from T06-02 (owner, 2026-11-27; AC-08.7 was verified with 14 days).
+
 API access log and stage throttling: deferred to Week 6 (ADR-018); not part of this spec.
 
 ## Behaviour

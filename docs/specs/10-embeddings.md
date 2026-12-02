@@ -90,6 +90,8 @@ A Bedrock failure is **never** a function error — neither on the `UserConfirme
 | `UserConfirmed` upsert (spec 07 line) | `embedding` (`stored` / `skipped` / `failed`), `bedrockMs`, `errorClass` on a Bedrock failure |
 | `embed-missing` | `level`, `message`, `function`, `awsRequestId`, `action`, `embedded`, `skipped`, `failed`, `remaining`, `stopped`, `bedrockCalls`, `bedrockMs`, `outcome`, `durationMs`, `errorClass` |
 
+> **Week 6 note (2026-11-26, [spec 14](14-observability.md)):** from T06-01 on, the envelope keys of this line follow spec 14 §Outputs — `function` → `service`, `awsRequestId` → `aws_request_id`, `apiRequestId` / `eventId` → `correlation_id`, plus `timestamp`, `cold_start`, `xray_trace_id` and the EMF block; `WARNING` → `WARN`. The other fields are unchanged.
+
 Never logged: the embedding text, the vector, any attribute value, e-mail.
 
 ## Behaviour

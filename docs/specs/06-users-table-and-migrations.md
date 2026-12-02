@@ -100,6 +100,8 @@ text with values, the auth token or a password. An `UNSUPPORTED_EVENT` invocatio
 `ERROR`, `message` `UNSUPPORTED_EVENT`, `function`, `awsRequestId`, `outcome` `failure`, `durationMs` — never the
 event content.
 
+> **Week 6 note (2026-11-26, [spec 14](14-observability.md)):** from T06-01 on, the envelope keys of this line follow spec 14 §Outputs — `function` → `service`, `awsRequestId` → `aws_request_id`, `apiRequestId` / `eventId` → `correlation_id`, plus `timestamp`, `cold_start`, `xray_trace_id` and the EMF block; `WARNING` → `WARN`. The other fields are unchanged.
+
 ## Behaviour
 
 1. The sync handler routes the event (dispatch table). For a migration invoke the runner validates the event,

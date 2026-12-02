@@ -2,7 +2,7 @@
 
 Related: [CLAUDE.md](../CLAUDE.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [RISKS.md](RISKS.md) ·
 [requirements/](requirements/) · [design/](design/) · [specs/](specs/) · [tasks/](tasks/)
-Last updated: 2026-11-25
+Last updated: 2026-11-27
 
 ## How the plan works
 
@@ -31,7 +31,8 @@ Last updated: 2026-11-25
 | **P3-rest-api-data** | 3 | Curriculum topic: Admin Lambda ↔ RDS Proxy; sync chain Cognito → EventBridge → Lambda. Users table + migrations, DB access without secrets, group `admin`, `GET /admin` (users list; ADR-018), admin table and role line (from the token) in the SPA, handler logs (API access log: Week 6); deep-link fix | [user-sync](design/user-sync.md), [admin-api](design/admin-api.md) | [06](specs/06-users-table-and-migrations.md), [07](specs/07-user-sync.md), [08](specs/08-admin-api.md), [09](specs/09-admin-page-and-role.md) |
 | **P4-vectorisation** | 4 | Curriculum: pgvector extension; vectors from Bedrock computed by the Sync Lambda on insert/update into `users.embedding` — Titan Text Embeddings V2, **1024** dims instead of the curriculum's 1536 (ADR-019); `bedrock-runtime` endpoint only during working sessions (ADR-020); HNSW index; example query `ORDER BY embedding <-> $1 LIMIT 5`; latency on 1000 records (seeded synthetic users) | [vectorisation](design/vectorisation.md) (Accepted) | [10](specs/10-embeddings.md), [11](specs/11-similarity-check.md) |
 | **P5-semantic-search** | 5 | Curriculum: admin-only SPA search form (debounced request, results table) → `POST /chat` → Chatbot Lambda: keyword "sql" → Bedrock LLM → SQL (guarded, read-only), otherwise Titan V2 embedding + pgvector top-5; API Gateway 29 s / Lambda 30 s; latency and token logging. Owner decisions 2026-11-25: direct `Converse` instead of a Bedrock Agent (ADR-021), Nova Micro EU profile (ADR-022), master DB user with guard (Q-23 A, R-19 accepted) | [semantic-search](design/semantic-search.md) (Accepted) | [12](specs/12-chat-api.md), [13](specs/13-chat-page.md) |
-| P6+ | 6+ | planned when the next week's requirements arrive (curriculum overview: ARCHITECTURE §1.1) | — | — |
+| **P6-logging** | 6 | Curriculum: one log format (JSON + EMF) and X-Ray tracing for all four functions; alerts. Owner decisions 2026-11-27 ("maximum economy"): own wrapper `shared/obs.py` with `level`, `service`, `correlation_id`, `cold_start`, `aws_request_id`, no Powertools (Q-24 A, ADR-012); Lambda JSON log format, retention 7 days; EMF `durationMs` / `sql_rows` (5 metrics, dimension `service`); saved Insights queries (< 2 s), Live Tail ≤ 5 min; X-Ray active tracing (default sampling) + DB/Bedrock subsegments — Browser/CloudFront/API Gateway not traceable with the HTTP API, deviation accepted (Q-25 A, ADR-023); one alarm ≥ 1 error/s over 5 min → SNS e-mail (Q-26 A); HTTP API access log, no throttling (Q-27) | [observability](design/observability.md) (Accepted) | [14](specs/14-observability.md) |
+| P7+ | 7+ | planned when the next week's requirements arrive (curriculum overview: ARCHITECTURE §1.1) | — | — |
 
 Week 1 (built manually; accepted by the owner 2026-11-12):
 
@@ -108,7 +109,32 @@ flowchart LR
 Lanes: **devops** T05-01 → T05-03 · **backend** T05-02 (parallel to T05-01) · **frontend** T05-04 (parallel) ·
 **tester** T05-05 at the end.
 
-## Current state (2026-11-25)
+Week 6 (no open blockers since 2026-11-27; design `Accepted`):
+
+```mermaid
+flowchart LR
+    T0601[T06-01 wrapper + EMF + X-Ray SDK, 4 functions] --> T0603[T06-03 upload session: traffic, Live Tail, Insights < 2 s, X-Ray map, metrics, alarm test]
+    T0602[T06-02 console: JSON log format, retention, tracing, access log, saved queries, SNS + alarm] --> T0603
+    T0603 --> T0604[T06-04 acceptance]
+```
+
+Lanes: **backend** T06-01 · **devops** T06-02 (parallel to T06-01) → T06-03 · **tester** T06-04 at the end.
+
+## Current state (2026-11-27)
+
+**Week 6** (logging, 4 tasks in P6-logging) is **planned** (2026-11-26) and **unblocked** (2026-11-27). Owner
+decisions ("agree with the recommendations, keeping maximum economy of resources and money"): [Q-24](RISKS.md#q-24) A
+→ own wrapper `lambdas/shared/obs.py`, no Powertools (ADR-012 revised, Accepted; ADR-015 library list amended);
+[Q-25](RISKS.md#q-25) A → Lambda active tracing (default sampling) + `aws-xray-sdk`, map starts at the functions —
+W6-G3 deviation accepted (ADR-023 Accepted); [Q-26](RISKS.md#q-26) A → one alarm, HTTP API `5xx` + `sync` `Errors`
+≥ 300 per 5 min → SNS e-mail `aws-challenge-alerts`; [Q-27](RISKS.md#q-27) → access log JSON on, no throttling.
+Economy applied in spec 14: 5 EMF metrics (dimension `service` only), retention 7 days, Live Tail ≤ 5 min. Design
+[observability](design/observability.md) `Accepted`; spec 14. **Startable now:** T06-01 (backend), T06-02 (devops).
+T06-03 waits for both; T06-04 at the end. New always-on cost ≈ $0.20/month (alarm). The `bedrock-runtime` endpoint
+still exists (owner) and can serve the T06-03 session.
+
+**Week 5** (semantic search form) is **`Done`** — closed by the owner on 2026-11-26. The paragraph below is its
+planning state of 2026-11-25.
 
 **Week 5** (semantic search form, 5 tasks in P5-semantic-search) is **planned** (2026-11-25) and **unblocked**
 (2026-11-25). Owner decisions: [Q-21](RISKS.md#q-21) A → direct `Converse` from `chatbot`, no Bedrock Agent
@@ -207,6 +233,15 @@ profile; acceptance report in T02-06. Known issue: Amplify deep links 301 → 40
 | [T05-04](tasks/P5-semantic-search/T05-04-chat-page.md) | SPA: admin-only `/chat` page — form, debounced request, results table | frontend | react-expert, spa-api-client, amplify-auth | — | — | semantic-search | 13 | Done |
 | [T05-05](tasks/P5-semantic-search/T05-05-week-5-acceptance.md) | Week 5 acceptance check | tester | test-master | T05-01, T05-02, T05-03, T05-04 | — | — | 12, 13 | Done |
 
+### P6-logging
+
+| ID | Task | Agent | Skills | Depends on | Blocked by | Design | Spec | Status |
+|---|---|---|---|---|---|---|---|---|
+| [T06-01](tasks/P6-logging/T06-01-log-envelope-emf-tracing-code.md) | Shared log wrapper (envelope + EMF) and X-Ray SDK instrumentation in admin, chatbot, sync, post-confirmation | backend | python-lambda, admin-api, chatbot-api, user-sync, bedrock-embeddings, postgres-migrations, test-master | — | — | observability | 14 | Review |
+| [T06-02](tasks/P6-logging/T06-02-logging-tracing-alarm-console-setup.md) | Console: JSON log format + retention, X-Ray active tracing + role check, access log, saved queries, SNS + alarm | devops | cloud-architect, http-api-jwt | — | — | observability | 14 | Review |
+| [T06-03](tasks/P6-logging/T06-03-upload-session-and-observability-checks.md) | Upload session: four zips, traffic, Live Tail, Insights < 2 s, correlation, X-Ray map, metrics, alarm test, regression | devops | cloud-architect, http-api-jwt, bedrock-embeddings | T06-01, T06-02 | — | observability | 14 | In progress |
+| [T06-04](tasks/P6-logging/T06-04-week-6-acceptance.md) | Week 6 acceptance check | tester | test-master | T06-01, T06-02, T06-03 | — | — | 14 | Todo |
+
 ## Change log
 
 | Date | Change |
@@ -236,3 +271,5 @@ profile; acceptance report in T02-06. Known issue: Amplify deep links 301 → 40
 | 2026-11-25 | **Week 5 planned** (semantic search form; requirements as given, `requirements/week-05-semantic-search.md`): design semantic-search (`Draft`; direct `Converse` instead of a Bedrock Agent, Nova Micro EU inference profile, SQL guard with `sqlglot` + read-only transaction, same on-demand endpoint, timeouts 29/30 s, admin-only, honest < 1 s only for the vector path); specs 12 (`POST /chat`), 13 (`/chat` page); notes in specs 04, 09; 5 tasks in P5-semantic-search (T05-01 … T05-03 `Blocked`, T05-04, T05-05 `Todo`). RISKS: Q-21, Q-22, Q-23 added; R-19 (LLM SQL safety), R-20 (cross-region profile / SCP), R-21 (Bedrock cost) added; R-15, R-16, R-17, R-18 updated. ARCHITECTURE v0.13 (§1.1, §2 diagram + deviation rows, §3.2, §3.3, §3.6, §5.3, §6, §10, §12; ADR-021, ADR-022 Proposed; ADR-010 row). Week-05 traceability; CLAUDE.md §2 current-week line |
 | 2026-11-25 | **Owner decisions:** Q-21 → A (direct `Converse` from `chatbot`, no Bedrock Agent — S2 "if 'sql' → Bedrock LLM → SQL, else embedding + pgvector" is exactly this); Q-22 → Amazon Nova Micro via `eu.amazon.nova-micro-v1:0` (cheapest; no curriculum model requirement); Q-23 → A (master DB user, SQL guard: single `SELECT` on `users`, read-only transaction, `statement_timeout`, row cap, admin-only; R-19 accepted, R-16 Week 5 extension accepted). Q-21 … Q-23 closed in RISKS.md; ADR-021, ADR-022 `Accepted` (ARCHITECTURE v0.14: §1.1, §2, §3.6, ADR table and texts). Design semantic-search `Accepted`; spec 12 header; week-05 traceability line. T05-01, T05-02, T05-03 unblocked → `Todo`; T05-04, T05-05 notes. Startable now: T05-01, T05-02, T05-04. CLAUDE.md §2/§4 and `.claude/agents/backend.md` edits proposed to the owner (not applied by the architect) |
 | 2026-11-26 | **Week 5 closed by the owner:** T05-01 … T05-05 → `Done`. POST /chat admin-only: vector path (Titan V2 + pgvector top-5, 260 ms on the SPA) and sql path (Nova Micro → sqlglot-guarded read-only SELECT); destructive SQL rejected. Bedrock endpoint kept on purpose for a demo video and Week 6 (≈ $0.26/day). Next: Week 6 |
+| 2026-11-26 | **Week 6 planned** (logging; requirements as given, `requirements/week-06-logging.md`): design observability (`Draft`: own wrapper `shared/obs.py` with envelope `timestamp`/`level`/`message`/`service`/`cold_start`/`aws_request_id`/`correlation_id`/`xray_trace_id` + EMF in the same line; Lambda log format JSON — AWS docs: no double encoding, level filter needs `level` + `timestamp`; 7 EMF metrics in `aws-challenge`; 3 saved queries, W6-G2 measured over 1 h; X-Ray active tracing + `aws-xray-sdk` botocore patch + DB remote subsegment, `package.py --platform any`; HTTP API not traceable → W6-G3 deviation; alarm `5xx` + `sync Errors` ≥ 300/300 s → SNS e-mail; access log JSON); spec 14 (AC-14.1 … AC-14.20); 4 tasks in P6-logging (T06-01, T06-02 `Blocked`; T06-03, T06-04 `Todo`). RISKS: Q-24 … Q-27 added; R-10 mitigated by design; R-22 (X-Ray from the VPC), R-23 (X-Ray SDK EOS 2027-02-25), R-24 (shared-account free tiers) added; R-02, R-21 updated. ARCHITECTURE v0.15 (§1.1, §2 deviation row, §3.3, §9, §12 G8; ADR-012 revised, ADR-023 Proposed). Pointer notes in specs 02, 06, 07, 08, 10, 11, 12 (envelope names per spec 14). Week-06 traceability. CLAUDE.md §2/§4/§7 edits proposed to the owner (not applied) |
+| 2026-11-27 | **Owner decisions** ("agree with the recommendations, keeping maximum economy of resources and money"): Q-24 A (own wrapper `shared/obs.py`, no Powertools), Q-25 A (active tracing + `aws-xray-sdk`, map from Lambda on — W6-G3 deviation accepted), Q-26 A (one alarm `5xx` + `sync Errors` ≥ 300/300 s → SNS `aws-challenge-alerts`), Q-27 (access log JSON yes, throttling no) — closed in RISKS.md. ADR-012 (revised) and ADR-023 `Accepted`; ADR-015 library line: own wrapper instead of Powertools, `aws-xray-sdk` + `wrapt` (ARCHITECTURE v0.16: §1.1, §2, §3.3, §9, ADR table and texts). Economy applied: EMF 7 → **5** metrics (`[service, mode]` dropped; per-mode latency via the `latency` query, now grouped by `mode`), retention 14 → **7 days** (four Lambda groups + access-log group), Live Tail ≤ 5 min, X-Ray default sampling, no other alarm. Design observability `Accepted`; spec 14 (status, EMF, retention, sampling, AC-14.4/14.8/14.10/14.13); R-21, R-24 updated; pointer notes in specs 08, 12 and designs user-sync, semantic-search (retention). T06-01, T06-02 unblocked → `Todo`; T06-03, T06-04 notes. CLAUDE.md §2, §4, §7 edited with the owner's approval. Startable now: T06-01, T06-02 |
