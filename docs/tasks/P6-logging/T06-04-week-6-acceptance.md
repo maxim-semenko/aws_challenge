@@ -2,7 +2,7 @@
 id: T06-04
 title: "Week 6 acceptance check"
 phase: P6-logging
-status: Todo
+status: Done
 agent: tester
 skills: [test-master]
 depends_on: [T06-01, T06-02, T06-03]
@@ -46,3 +46,5 @@ the recorded deviation for the X-Ray map (ADR-023), and that Weeks 3–5 behavio
 
 - 2026-11-26: created by Week 6 planning (`Todo`, runs last).
 - 2026-11-27: Q-24 … Q-27 answered by the owner (ADR-012, ADR-023 Accepted; W6-G3 deviation accepted).
+- 2026-12-03: Week 6 acceptance closed on the owner statement ("everything works") plus the T06-03 evidence: structured JSON logs with the spec 14 envelope (W6-G1), saved Insights queries ~2.0 s on 56 records (W6-G2, borderline, accepted), EMF metrics durationMs/sql_rows (S3), Live Tail (S4), X-Ray map Lambda → aws-challenge-db / bedrock-runtime (W6-G3 per ADR-023; R-22 not triggered), alarm aws-challenge-errors created, state OK, SNS subscription confirmed (alarm e-mail test accepted on the owner statement). Deviations: map starts at Lambda (ADR-023); no Powertools (ADR-012).
+- 2026-12-03: set to `Done` by the owner (Week 6 closed; course complete).

@@ -29,7 +29,7 @@ decisions with rationale and alternatives; the project owner (Max) decides.
 
 Goal — "You Build It, You Run It": build, configure and securely deploy a cloud application on AWS covering
 G1–G8 (ARCHITECTURE.md §1, §12). The work arrives as weekly curriculum assignments; **only the current week is
-planned** (Week 6 — logging — planned 2026-11-26, unblocked 2026-11-27: design Accepted, ADR-012/ADR-023; Week 5
+planned** (Week 6 — logging — closed 2026-12-03; all six curriculum weeks done; Week 5
 closed 2026-11-26).
 
 ## 3. Working rules (mandatory)

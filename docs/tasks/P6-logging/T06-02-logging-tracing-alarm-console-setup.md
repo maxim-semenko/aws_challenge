@@ -2,7 +2,7 @@
 id: T06-02
 title: "Console set-up: Lambda JSON log format and retention, X-Ray active tracing + role check, HTTP API access log, saved Insights queries, SNS topic and error alarm (console runbook)"
 phase: P6-logging
-status: Review
+status: Done
 agent: devops
 skills: [cloud-architect, http-api-jwt]
 depends_on: []
@@ -285,3 +285,4 @@ New always-on cost: **≈ $0.20/month**.
   follows the spec until the architect/owner decide.
 - 2026-11-27 (coordinator decision on the devops question): the alarm expression uses `FILL(m1,0) + FILL(m2,0)` instead of `m1 + m2`, so sync errors in a period without API traffic still count; no cost difference. Spec 14 "FILL not used" is superseded on this point (to be aligned at acceptance).
 - 2026-12-02 (owner screenshots + statement): all six steps done — JSON log format INFO/INFO and 7-day retention on the four Lambda log groups; X-Ray "Lambda service traces" on (Application Signals off); access-log group `/aws/apigateway/aws-challenge-api` (7 days, Standard) and stage `$default` access logging with the spec 14 format; saved queries `aws-challenge/errors|request|latency` over the five log groups (Logs Insights QL; the console redirected to the new "Log Analytics" UI — owner opted out to classic Logs Insights); SNS topic `aws-challenge-alerts` with a confirmed e-mail subscription; alarm `aws-challenge-errors` = `FILL(m1,0) + FILL(m2,0)` (m1 AWS/ApiGateway 5xx ApiId o6cpz238i3 Sum, m2 AWS/Lambda Errors aws-challenge-sync Sum), 5 min, >= 300, 1/1, missing = not breaching, In alarm → SNS; state OK. → `Review`.
+- 2026-12-03: set to `Done` by the owner (Week 6 closed; course complete).

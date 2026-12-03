@@ -2,7 +2,7 @@
 id: T06-03
 title: "Upload session: four zips, test traffic, Live Tail, Insights timings, correlation, X-Ray map, EMF metrics, alarm notification, regression (console runbook)"
 phase: P6-logging
-status: In progress
+status: Done
 agent: devops
 skills: [cloud-architect, http-api-jwt, bedrock-embeddings]
 depends_on: [T06-01, T06-02]
@@ -318,3 +318,9 @@ traces, Insights, Bedrock tokens, Lambda ≈ $0.
   Test-tab calls do not pass API Gateway, so the AC-14.14/14.19 correlation uses the SPA request (step 3.2).
   ENVIRONMENT.md and the R-10/R-22 outcome are updated after the owner's evidence. PLAN.md not changed; no commit.
 - 2026-12-02 (owner): 4 zips uploaded; admin/sync tests passed as expected; chatbot vector call → 502 `The AI service is not available.` because the Bedrock endpoint had been deleted — the owner recreates it later and continues the session then (fail-fast behaviour confirmed again).
+- 2026-12-03 (owner, endpoint recreated): chatbot vector → 200, 5 rows, row 1 `b44b7820-…` distance 0.0 (embedMs 1066 incl. cold start, dbMs 798, totalMs 1864); chatbot sql → 200 `[[12]]`, llmMs 477, dbMs 266, totalMs 847, tokens 410/53 — Week 6 code works on AWS with tracing on.
+- 2026-12-03 (owner screenshot, step 4): Live Tail ran 2 min 51 s over the Lambda groups + access-log group — JSON lines arrive: our envelope (`{"timestamp":…,"level":…}`), the Lambda platform records (`{"time":…,"type":…}` = JSON log format on) and the API access-log lines (`{"service":"api","correlation_id":"HzM9rgY…"}`) (AC-14.10 ✔). Owner question on vector vs sql semantics answered; `sql less than 70 kg` → 400 because the model wrote `SELECT *` (guard COLUMN_NOT_ALLOWED, by design) — improvement proposed to the owner (guard expands `*` to allowed columns), not decided.
+- 2026-12-03 (owner screenshot, step 5): saved query `aws-challenge/errors` over 5 log groups, 1 h → 4 records (chatbot `WARN` "request completed" status 400, correlation_id e.g. `HzNOgiR-joEEP8Q=`), fields `service`, `level`, `message`, `correlation_id`, `status` discovered as separate fields (R-10 not triggered, W6-G1 ✔); "56 records (27.4 kB) scanned in **2.0 s**" — borderline for W6-G2 (< 2 s); re-run with a shorter range pending.
+- 2026-12-03 (owner screenshot, step 6): CloudWatch Metrics → custom namespace `aws-challenge` → dimension `service`: admin/durationMs, chatbot/durationMs, chatbot/sql_rows, sync/durationMs (4 of 5 — post-confirmation/durationMs appears after the first sign-up confirmation since the upload). EMF works (S3, AC-14.4/14.13 partial).
+- 2026-12-03 (owner screenshot, step 7): X-Ray Trace Map (15 min): Client → aws-challenge-admin (Lambda Context → Lambda Function) → **aws-challenge-db (Database SQL)**; Client → aws-challenge-chatbot (Context → Function) → aws-challenge-db and → **bedrock-runtime**. SDK subsegments are delivered from the private subnets — **R-22 not triggered**, no X-Ray endpoint needed. Map starts at Lambda as agreed (ADR-023; HTTP API/CloudFront/browser not X-Ray nodes) — W6-G3 ✔ per ADR-023. sync/post-confirmation/EventBridge nodes not in this window (no sign-up in the last 15 min). Owner: "everything works".
+- 2026-12-03: set to `Done` by the owner (Week 6 closed; course complete).

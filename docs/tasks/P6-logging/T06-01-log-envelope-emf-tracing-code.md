@@ -2,7 +2,7 @@
 id: T06-01
 title: "Shared log wrapper (envelope + EMF) and X-Ray SDK instrumentation in admin, chatbot, sync, post-confirmation (Python, pytest)"
 phase: P6-logging
-status: Review
+status: Done
 agent: backend
 skills: [python-lambda, admin-api, chatbot-api, user-sync, bedrock-embeddings, postgres-migrations, test-master]
 depends_on: []
@@ -158,3 +158,4 @@ part into one shared module and adds tracing, without changing any API response 
     4. AC-14.4 "set over all tests = exactly 5" is enforced per line (checker allowlist) plus per-case tests, not as
        one aggregate assertion (pytest runs one session per function). Acceptable; tester states it in T06-04.
     5. `lambdas/shared/db.py:1` — docstring "VPC Lambda functions (admin, sync)" omits `chatbot`. Nit.
+- 2026-12-03: set to `Done` by the owner (Week 6 closed; course complete).
